@@ -554,8 +554,7 @@ if any(attempted(name, SECURED_SCENARIO) for name, _ in TARGETS):
         "Do Security-protected endpoints still beat Jetty+VT?",
         nl_sec["thr"], jv_sec["thr"],
         won="like for like, both behind the same chain, Netty-Loom leads.",
-        lost="like for like, Jetty+VT leads. Report it as it stands: the filter chain costs this "
-             "stack more than it costs Jetty.")
+        lost="like for like, Jetty+VT leads.")
     for short, base, *_ in VT_BASELINES:
         verdict(
             f"Does Netty-Loom behind Security still outrun {short} on unsecured `/work`?",

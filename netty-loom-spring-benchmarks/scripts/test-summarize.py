@@ -582,6 +582,16 @@ class SummarizeTest(unittest.TestCase):
                       "**Not answerable**", headline)
         self.assertNotIn("switch to Jetty with virtual threads", headline)
 
+    def test_losing_on_secured_throughput_is_not_blamed_on_the_chain(self):
+        """Jetty 38,000 -> 27,000 req/s is -28.9%, Netty-Loom's 30,885 -> 23,296 is -24.6%: the chain
+        cost Jetty the larger share, so a secured lead alone says nothing about what it costs."""
+        md = self.render({("jetty-virtual", "high"): {"rate": 38000.0},
+                          ("jetty-virtual", "secured"): {"rate": 27000.0}})
+        security = "\n".join(section(md, self.SECURITY))
+        self.assertIn("**Do Security-protected endpoints still beat Jetty+VT?** **No** — like for "
+                      "like, Jetty+VT leads.", security)
+        self.assertNotIn("costs this stack more than it costs Jetty", security)
+
     def test_security_verdicts_answer_for_jetty_on_their_own(self):
         """Folding Jetty into the Tomcat verdict would hide which baseline the claim is against."""
         md = self.render({("jetty-virtual", "secured"):
