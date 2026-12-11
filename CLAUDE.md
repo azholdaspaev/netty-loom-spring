@@ -51,7 +51,7 @@ Tests use JUnit 6 (`org.junit.jupiter.api`, via `org.junit.jupiter:junit-jupiter
 
 `AGENTS.md` names the commit, pull request and issue templates, and is normative for their use. `.githooks/commit-msg` enforces the commit shape once `core.hooksPath` points at it (`CONTRIBUTING.md` § Commits); a clone without it has only the template. `.claude/hooks/check-comments.sh` enforces the part of rule 5 a script can count — the three numeric budgets at their ceilings, and the block form for multi-line comments — as the `commentBudget` task under `check` and as a `PostToolUse` hook; whether a class javadoc earned its raised ceiling, and the triggers, stay with the reviewer. `.claude/scripts/check-naming.sh` is its sibling for rule 7 — article, test prefix, the 60-character budget, a production method starting with a verb from the table's **Not** column, a case collision — and is under neither `check` nor the hook until the test renames land (#282); run it by hand over the files a change touches. The hook remaps `check-comments.sh`'s exit 1 to 2 because on `PostToolUse` only exit 2 puts the hook's stderr in front of the agent (Claude Code hooks reference, § Hook exit codes: https://code.claude.com/docs/en/hooks).
 
-`.claude/settings.json` tracks the permission rules every session starts with; the body and review threads of #230, the pull request that added them, record why each rule has the shape it does.
+`.claude/settings.json` tracks the permission rules every Claude Code session starts with, and `AGENTS.md` § Never states them for the agents that do not read it; the body and review threads of #230, the pull request that added them, record why each rule has the shape it does.
 
 ## CI
 
@@ -59,9 +59,9 @@ Tests use JUnit 6 (`org.junit.jupiter.api`, via `org.junit.jupiter:junit-jupiter
 
 ## Code Review
 
-Review runs in two passes. The bug pass is the `bug-pass` skill, tuned for correctness recall: it requires a concrete failure scenario per finding and discards style and quality findings. The maintainability pass is the `maintainability-pass` skill, which owns the remaining lenses. State-dependent correctness — concurrency, lifecycle, time arithmetic — is rule 6 below, so that either pass can quote it. `/flow:review` runs both and posts what survives as inline comments, whether a maintainer invokes it or the agent pipeline does.
+Review runs in two passes, each a skill under `.agents/skills/`. The bug pass, `bug-pass`, is tuned for correctness recall: it requires a concrete failure scenario per finding and discards style and quality findings. The maintainability pass, `maintainability-pass`, owns the remaining lenses. State-dependent correctness — concurrency, lifecycle, time arithmetic — is rule 6 below, so that either pass can quote it. `flow-review` runs both and posts what survives as inline comments; `AGENTS.md` § Flows says how each agent invokes a flow.
 
-An agent runs `/flow:review` and then `/flow:fix` at most three times on one pull request; whatever is still open after the third round goes to the maintainer. An agent never approves or merges a pull request: the final review and the merge are the maintainer's.
+An agent runs `flow-review` and then `flow-fix` at most three times on one pull request; whatever is still open after the third round goes to the maintainer. An agent never approves or merges a pull request: the final review and the merge are the maintainer's.
 
 ## Guidelines
 
