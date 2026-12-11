@@ -50,7 +50,9 @@ JAVA_FLAGS="${JAVA_FLAGS:--XX:+UseG1GC -Xmx2g -XX:NativeMemoryTracking=summary}"
 # Raise the cap well above the offered load so the comparison reflects architecture. The VT
 # target also gets threads.max raised (its executor isn't pool-bounded, but this is explicit).
 # Jetty+VT takes the same value as threads.max, which does bound it (README.md, The targets).
-SERVER_CAP=$(( VUS * 2 ))
+# Floored at 200, both servers' default threads.max: below Jetty's threads.min (8) Boot fails to
+# build the pool, and Jetty's selectors and acceptor each hold one of its permits for good.
+SERVER_CAP=$(( VUS * 2 > 200 ? VUS * 2 : 200 ))
 # Validated rather than defaulted: a typo silently running a third forward pass would be read as a
 # crossover control that had agreed, which is worse than no crossover at all.
 ORDER="${ORDER:-forward}"
