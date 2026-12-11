@@ -218,7 +218,7 @@ connection failures in the secured run and reads like a Security problem.
 java -jar ../netty-loom-spring-example-netty/build/libs/*.jar                              # :18080
 java -jar ../netty-loom-spring-example-tomcat/build/libs/*.jar --spring.profiles.active=platform  # :18081
 java -jar ../netty-loom-spring-example-tomcat/build/libs/*.jar --spring.profiles.active=virtual   # :18082
-java -jar ../netty-loom-spring-example-jetty/build/libs/*.jar                              # :18083
+java -jar "$(ls ../netty-loom-spring-example-jetty/build/libs/*.jar | grep -v -- '-plain\.jar$')"  # :18083
 
 k6 run --env BASE_URL=http://localhost:18080 --env VUS=10000 k6/high-concurrency.js
 k6 run --env BASE_URL=http://localhost:18080 --env VUS=10000 k6/high-concurrency-secured.js
