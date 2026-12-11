@@ -124,7 +124,8 @@ class SummarizeTest(unittest.TestCase):
         shape of a tagged sub-metric no threshold asked k6 to emit. `env` writes an environment
         capture and names it to summarize.py; `env_path` names one without writing it. `retained`
         overrides a target's sample-live-heap.sh captures: `vthreads` and `live` replace the plateau
-        columns, `no_other` blanks the NMT column in "preload", "pool" or "both", `no_pool` and
+        columns, `idle_vthreads` adds virtual threads that outlive every connection to the
+        plateau and "after" captures, `no_other` blanks the NMT column in "preload", "pool" or "both", `no_pool` and
         `no_plateau` write no such capture, and `secured_growth_kb` raises NMT `Other` after the
         pool capture."""
         proc = self._summarize(runs, env, env_path, retained)
@@ -186,12 +187,14 @@ class SummarizeTest(unittest.TestCase):
         other = "" if spec.get("no_other") in ("preload", "both") else PRELOAD_OTHER_KB
         pool_other = "" if spec.get("no_other") in ("pool", "both") else PRELOAD_OTHER_KB + VUS
         plateau_other = PRELOAD_OTHER_KB + VUS + spec.get("secured_growth_kb", 0)
+        idle = spec.get("idle_vthreads", 0)
         captures = {
             # NMT only: a heap reading would need the forced collection kept out of scenario 2.
             "preload": [("", "", other)],
             "pool": [("", "", pool_other)],
-            "after": [(AFTER_CLOSE_LIVE, 0, plateau_other)],
-            "plateau": list(zip(live, vthreads, [plateau_other] * len(vthreads))),
+            "after": [(AFTER_CLOSE_LIVE, idle, plateau_other)],
+            "plateau": list(zip(live, [v + idle for v in vthreads],
+                                [plateau_other] * len(vthreads))),
         }
         for capture in ("pool", "plateau"):
             if spec.get(f"no_{capture}"):
@@ -623,6 +626,13 @@ class SummarizeTest(unittest.TestCase):
         for term in ("GC.class_histogram", "java.lang.VirtualThread", "intercept", "Other"):
             self.assertIn(term, text)
         self.assertNotIn("RSS", text)
+
+    def test_idle_virtual_threads_are_not_counted_as_in_flight_requests(self):
+        """Jetty runs its selectors and acceptor on its virtual-thread pool, so they are counted in
+        every capture, the one taken after the last connection closed included."""
+        md = self.render(retained={"jetty-virtual": {"idle_vthreads": 5}})
+        self.assertEqual(cells(table_row(md, self.MEMORY, "jetty-virtual")),
+                         [LABELS["jetty-virtual"], "655–4,112", "3.00", "1.00", "4.00", "6.50"])
 
     def test_a_target_without_virtual_threads_publishes_its_median_live_heap(self):
         """tomcat-platform parks no virtual thread, so there is nothing to regress on.
