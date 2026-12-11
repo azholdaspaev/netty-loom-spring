@@ -31,3 +31,26 @@ template loaded to state it:
 - **No trailers, on a commit or on a pull request body.** No session or transcript link from any
   tool (`claude.ai`, Codex, Cursor or another), no `Co-authored-by` bot line, no generated-by
   footer.
+
+## Flows
+
+[`.agents/skills/`](.agents/skills) holds the review and delivery flows and the passes
+`flow-review` runs. Codex and Antigravity read the folder; Claude Code reaches each flow through a
+wrapper in [`.claude/commands/flow/`](.claude/commands/flow). A flow runs only when invoked by name:
+
+| Agent | Invocation |
+| --- | --- |
+| Claude Code | `/flow:review 490` |
+| Codex | `$flow-review 490` |
+| Antigravity | `/flow-review 490` |
+
+## Never
+
+[`.claude/settings.json`](.claude/settings.json) denies these to Claude Code; any other agent holds
+to them unprompted:
+
+- force-push, or push with `--mirror` or a `+` refspec
+- `git commit --no-verify`
+- change the repository or its rulesets: `gh api` with `PUT`, on the repository endpoint itself or
+  on `rulesets`, and `gh repo edit`, `delete`, `archive`, `unarchive` or `rename`
+- run a Gradle `publish` task

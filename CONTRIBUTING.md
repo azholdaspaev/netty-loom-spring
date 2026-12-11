@@ -52,9 +52,9 @@ read the file directly. Because commits are capped at 500 characters, the pull r
 where the reasoning lives — why the change is right, the alternative you rejected, and the
 mutations you ran with what each one broke.
 
-Merging needs both CI cells green (`CLAUDE.md` § CI). Review is advisory: `/flow:review <PR>` from
-a Claude Code session posts a bug pass and a maintainability pass as inline comments, and nothing
-in CI triggers it.
+Merging needs both CI cells green (`CLAUDE.md` § CI). Review is advisory: the `flow-review` skill
+([`AGENTS.md`](AGENTS.md) § Flows) posts a bug pass and a maintainability pass as inline comments,
+and nothing in CI triggers it.
 
 ## Benchmarks
 
