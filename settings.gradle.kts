@@ -5,6 +5,7 @@ include(
     "netty-loom-spring-mvc",
     "netty-loom-spring-boot-starter",
     "netty-loom-spring-example-tomcat",
+    "netty-loom-spring-example-jetty",
     "netty-loom-spring-example-netty",
     "netty-loom-spring-integration-test",
 )
