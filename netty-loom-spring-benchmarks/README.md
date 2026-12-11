@@ -29,14 +29,14 @@ different Spring profiles, `platform` and `virtual`) and
 [`netty-loom-spring-example-jetty`](../netty-loom-spring-example-jetty).
 
 Both Tomcat targets run with `server.tomcat.max-connections` raised above the connection count
-(`run-all.sh` sets it to `2 × VUS`). This is **not** tuning Tomcat to win — it removes a confound:
-Tomcat's connector defaults to `max-connections=8192`, an established-connection cap that
+(`run-all.sh` sets it to its `SERVER_CAP`). This is **not** tuning Tomcat to win — it removes a
+confound: Tomcat's connector defaults to `max-connections=8192`, an established-connection cap that
 `spring.threads.virtual.enabled` does **not** raise (the flag only swaps the request executor for a
 `VirtualThreadExecutor`). Left at the default, ~1,800 of 10k connections would be reset/queued at the
 accept ceiling — a config artifact masquerading as an architectural limit. See
 [Interpreting results](#interpreting-results--and-how-to-keep-yourself-honest).
 
-The Jetty target runs with `server.jetty.threads.max` raised to the same `2 × VUS`, and there the
+The Jetty target runs with `server.jetty.threads.max` raised to the same `SERVER_CAP`, and there the
 raise is load-bearing: with virtual threads on, Boot 4.0.5 builds Jetty's `VirtualThreadPool` from
 that property, and the pool runs at most that many requests at once — 200 by default, a value of 0
 or less included — queueing the rest like a platform-thread pool. Jetty sets no connection cap
@@ -247,8 +247,8 @@ The idle-connection scenario is [`k6/idle-connections.js`](k6/idle-connections.j
   leaves the acceptor, poller, and `max-connections` untouched (verified in spring-boot-tomcat 4.0.5's
   `TomcatVirtualThreadsWebServerFactoryCustomizer`). At 10k connections, the default would reset/queue
   ~1,800 of them at the accept ceiling, producing a tail-latency + error-rate collapse that's a config
-  artifact, not an architectural one. `run-all.sh` therefore sets `max-connections = 2 × VUS` on both
-  Tomcat targets, and raises `threads.max` to match on the **virtual** target (its executor isn't
+  artifact, not an architectural one. `run-all.sh` therefore sets `max-connections = SERVER_CAP` on
+  both Tomcat targets, and raises `threads.max` to match on the **virtual** target (its executor isn't
   pool-bounded, but this forecloses the "you throttled the VT path" objection). The **platform** target
   keeps `threads.max=200` — the bounded thread-per-request pool *is* the architecture under test. The
   OS backlog (`accept-count=100`) is left at its default, ≈ the Netty target's default `server.netty.accept-count=128`,
