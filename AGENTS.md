@@ -54,3 +54,4 @@ to them unprompted:
 - change the repository or its rulesets: `gh api` with `PUT`, on the repository endpoint itself or
   on `rulesets`, and `gh repo edit`, `delete`, `archive`, `unarchive` or `rename`
 - run a Gradle `publish` task
+- call the `idea` MCP server's `rename_refactoring`
