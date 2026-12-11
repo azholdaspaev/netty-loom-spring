@@ -648,6 +648,11 @@ class SummarizeTest(unittest.TestCase):
             self.assertIn(term, text)
         self.assertNotIn("RSS", text)
 
+    def test_memory_section_says_idle_virtual_threads_are_subtracted(self):
+        text = "\n".join(section(self.render(), self.MEMORY))
+        self.assertIn("`java.lang.VirtualThread` instances less those still live after the last "
+                      "connection closed", text)
+
     def test_idle_virtual_threads_are_not_counted_as_in_flight_requests(self):
         """Jetty runs its selectors and acceptor on its virtual-thread pool, so they are counted in
         every capture, the one taken after the last connection closed included."""
