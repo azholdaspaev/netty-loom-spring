@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Every comment on a pull request, projected to what deduplication, a reply and pipeline.sh's
-# progress check need.
+# Every comment on a pull request, projected to what deduplication and a reply need.
 # Read-only. Usage: .claude/scripts/pr-comments.sh <PR number or URL>
 #
 # Three REST endpoints hold the three comment kinds, and `--paginate` emits one array per
