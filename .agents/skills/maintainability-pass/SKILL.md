@@ -44,7 +44,7 @@ untouched file is out of scope; mention it in the summary at most, never as an i
 
 ## What to post
 
-Return the findings to the caller; `/flow:review` anchors and posts them itself.
+Return the findings to the caller; `flow-review` anchors and posts them itself.
 
 Each comment must name the existing code it is comparing against — the sibling whose naming
 sets the convention, the class that already owns the constant, the other file holding the same
