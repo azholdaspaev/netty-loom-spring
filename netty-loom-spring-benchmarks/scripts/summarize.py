@@ -324,7 +324,7 @@ def scenario_stats(name, scenario, selector=""):
         # No `or 0`: an absent error rate is absent, not a measured zero. It was the one cell a
         # run with no export could still fill, and it filled it with the best number available.
         "err": (err * 100) if (valid and err is not None) else None,
-        "err_crossed": any(failed.get("thresholds", {}).values()),
+        "err_crossed": valid and any(failed.get("thresholds", {}).values()),
         "valid": valid,
     }
 
@@ -348,6 +348,13 @@ VT_BASELINES = (
      "The wedge is more than a change of servlet container.",
      "switch to Jetty with virtual threads"),
 )
+
+
+def refuse_over_error_threshold(short, base):
+    # Fast failures count toward k6's throughput and p99, so they cannot argue for anything.
+    return (f"**Not answerable** — {short} crossed the scenario's error threshold "
+            f"({base['err']:.2f}% errors), so its throughput and p99 include failed requests and "
+            "recommend nothing.")
 
 
 def headline_ready(stats):
@@ -382,10 +389,7 @@ if all(headline_ready(v) for v in high.values()):
             out.append(f"{question} On this workload, **no** — Netty-Loom still wins on throughput, "
                        f"p99 tail, and error rate. {wedge}")
         elif base["err_crossed"]:
-            # Fast failures count toward k6's throughput and p99, so they cannot argue for a switch.
-            out.append(f"{question} **Not answerable** — {short} crossed the scenario's error "
-                       f"threshold ({base['err']:.2f}% errors), so its throughput and p99 include "
-                       "failed requests and recommend nothing.")
+            out.append(f"{question} {refuse_over_error_threshold(short, base)}")
         else:
             out.append(f"{question} On this workload {short} is competitive with Netty-Loom — read "
                        f"that honestly: the cheaper recommendation may be to {cheaper}.")
@@ -395,7 +399,9 @@ if all(headline_ready(v) for v in high.values()):
             question = (f"**Is the throughput edge over {short} structural or a single-box "
                         "contention artifact?**")
             gap = (nl["thr"] - base["thr"]) / base["thr"] * 100
-            if abs(gap) < NOISE_FLOOR_PCT:
+            if base["err_crossed"]:
+                out.append(f"{question} {refuse_over_error_threshold(short, base)}")
+            elif abs(gap) < NOISE_FLOOR_PCT:
                 out.append(f"{question} **Too close to call** — {nl['thr']:,.0f} vs "
                            f"{base['thr']:,.0f} req/s is inside the ±{NOISE_FLOOR_PCT:.0f}% noise "
                            "floor, so there is no edge to explain.")
@@ -558,8 +564,13 @@ if any(attempted(name, SECURED_SCENARIO) for name, _ in TARGETS):
         won="like for like, both behind the same chain, Netty-Loom leads.",
         lost="like for like, Jetty+VT leads.")
     for short, base, *_ in VT_BASELINES:
+        question = f"Does Netty-Loom behind Security still outrun {short} on unsecured `/work`?"
+        if base["err_crossed"]:
+            out.append(f"**{question}** {refuse_over_error_threshold(short, base)}")
+            out.append("")
+            continue
         verdict(
-            f"Does Netty-Loom behind Security still outrun {short} on unsecured `/work`?",
+            question,
             nl_sec["thr"], base["thr"],
             won="the stronger claim holds on this run — the chain's cost does not erase the gap.",
             lost="the chain's cost is not free on this workload.")
