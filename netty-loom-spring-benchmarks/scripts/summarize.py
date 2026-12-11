@@ -10,8 +10,7 @@ Reads, per target:
   <name>_high_load.csv         CPU samples taken during the high-concurrency run
   <name>_retained_<capture>.csv  sample-live-heap.sh's captures: preload, pool, plateau, after
 
-Usage: summarize.py <results_dir> <vus> <java_flags> <uname> <tomcat_max_connections>
-                    [env_capture]
+Usage: summarize.py <results_dir> <vus> <java_flags> <uname> <server_cap> [env_capture]
 """
 import json
 import os
@@ -23,7 +22,7 @@ RESULTS_DIR = sys.argv[1]
 VUS = int(sys.argv[2])
 JAVA_FLAGS = sys.argv[3]
 UNAME = sys.argv[4] if len(sys.argv) > 4 else "unknown"
-TOMCAT_MAXCONN = sys.argv[5] if len(sys.argv) > 5 else None
+SERVER_CAP = sys.argv[5] if len(sys.argv) > 5 else None
 ENV_CAPTURE = sys.argv[6] if len(sys.argv) > 6 else None
 NCORES = os.cpu_count() or 1
 
@@ -31,6 +30,7 @@ TARGETS = [
     ("netty-loom", "Netty-Loom (this library)"),
     ("tomcat-platform", "Tomcat, platform threads"),
     ("tomcat-virtual", "Tomcat, virtual threads"),
+    ("jetty-virtual", "Jetty, virtual threads"),
 ]
 
 # The secured scenario tags its steady-state requests so the per-VU logins, which all land in the
@@ -264,18 +264,21 @@ def machine_lines():
 
 
 out = []
-out.append("# Benchmark snapshot — Netty-Loom vs Tomcat")
+out.append("# Benchmark snapshot — Netty-Loom vs Tomcat and Jetty")
 out.append("")
 out.append(f"- **Date:** {date.today().isoformat()}")
 out.extend(machine_lines())
 out.append(f"- **JVM flags (identical for all targets):** `{JAVA_FLAGS}`")
 out.append(f"- **Logical cores:** {NCORES} (client and server share this box — see CPU efficiency below)")
-if TOMCAT_MAXCONN:
-    out.append(f"- **Tomcat connector:** `max-connections={TOMCAT_MAXCONN}` on both Tomcat targets, "
-               f"and `threads.max={TOMCAT_MAXCONN}` on the virtual target (platform keeps the default "
+if SERVER_CAP:
+    out.append(f"- **Tomcat connector:** `max-connections={SERVER_CAP}` on both Tomcat targets, "
+               f"and `threads.max={SERVER_CAP}` on the virtual target (platform keeps the default "
                "`threads.max=200` — the thread-per-request pool under test). Raised above the connection "
                "count so Tomcat's default `max-connections=8192` accept ceiling — which "
                "`spring.threads.virtual.enabled` does not touch — isn't the confound.")
+    out.append(f"- **Jetty:** `server.jetty.threads.max={SERVER_CAP}`. With virtual threads on, Boot "
+               "caps the requests Jetty runs at once at this value, default 200; Jetty sets no "
+               "connection cap of its own.")
 out.append(f"- **High-concurrency connections (VUs):** {VUS:,}")
 out.append("- **Workload:** `GET /work` → `Thread.sleep(50)` (simulated 50ms blocking DB call), and "
            "`GET /work-secured` → the same sleep behind `formLogin()`; keep-alive on, so 1 VU ≈ 1 "
@@ -333,7 +336,14 @@ def high_stats(name):
 
 
 high = {name: high_stats(name) for name, _ in TARGETS}
-nl, tp, tv = (high[name] for name, _ in TARGETS)
+nl, tp, tv, jv = (high[name] for name, _ in TARGETS)
+VT_BASELINES = (
+    ("Tomcat+VT", tv, "flipping `spring.threads.virtual.enabled=true` on Tomcat",
+     "The wedge is more than a Tomcat config flag.", "enable virtual threads on Tomcat"),
+    ("Jetty+VT", jv, "switching to Jetty 12 with virtual threads",
+     "The wedge is more than a change of servlet container.",
+     "switch to Jetty with virtual threads"),
+)
 
 
 def headline_ready(stats):
@@ -342,48 +352,53 @@ def headline_ready(stats):
     return all(stats[k] is not None for k in ("thr", "p99", "err"))
 
 
-if all(headline_ready(v) for v in (nl, tp, tv)):
+if all(headline_ready(v) for v in high.values()):
     out.append("## Headline")
     out.append("")
     out.append(f"At **{VUS:,} concurrent blocking connections**:")
     out.append("")
     out.append(f"- **Throughput:** Netty-Loom {nl['thr']:,.0f} req/s vs Tomcat+VT {tv['thr']:,.0f} "
-               f"vs Tomcat-platform {tp['thr']:,.0f} req/s.")
+               f"vs Jetty+VT {jv['thr']:,.0f} req/s vs Tomcat-platform {tp['thr']:,.0f} req/s.")
     out.append(f"- **Tail latency (p99):** Netty-Loom {nl['p99']:,.0f} ms vs Tomcat+VT {tv['p99']:,.0f} "
-               f"ms ({tv['p99'] / nl['p99']:.1f}×) vs Tomcat-platform {tp['p99']:,.0f} ms "
+               f"ms ({tv['p99'] / nl['p99']:.1f}×) vs Jetty+VT {jv['p99']:,.0f} ms "
+               f"({jv['p99'] / nl['p99']:.1f}×) vs Tomcat-platform {tp['p99']:,.0f} ms "
                f"({tp['p99'] / nl['p99']:.1f}×).")
     out.append(f"- **Error rate:** Netty-Loom {nl['err']:.2f}% vs Tomcat+VT {tv['err']:.2f}% "
-               f"vs Tomcat-platform {tp['err']:.2f}%.")
-    if nl["per_core"] and tv["per_core"]:
+               f"vs Jetty+VT {jv['err']:.2f}% vs Tomcat-platform {tp['err']:.2f}%.")
+    efficient = [(short, base) for short, base, *_ in VT_BASELINES if base["per_core"]]
+    if nl["per_core"] and efficient:
         out.append(f"- **CPU efficiency:** Netty-Loom {nl['cores']:.1f} cores → "
-                   f"{nl['per_core']:,.0f} req/s per core vs Tomcat+VT {tv['cores']:.1f} cores → "
-                   f"{tv['per_core']:,.0f} req/s per core.")
+                   f"{nl['per_core']:,.0f} req/s per core"
+                   + "".join(f" vs {short} {base['cores']:.1f} cores → {base['per_core']:,.0f} req/s "
+                             "per core" for short, base in efficient) + ".")
     out.append("")
-    beats_vt = nl["p99"] < tv["p99"] and nl["err"] <= tv["err"] and nl["thr"] >= tv["thr"]
-    if beats_vt:
-        out.append("**Does flipping `spring.threads.virtual.enabled=true` on Tomcat close the gap?** "
-                   "On this workload, **no** — Netty-Loom still wins on throughput, p99 tail, and error "
-                   "rate. The wedge is more than a Tomcat config flag.")
-    else:
-        out.append("**Does flipping `spring.threads.virtual.enabled=true` on Tomcat close the gap?** "
-                   "On this workload Tomcat+VT is competitive with Netty-Loom — read that honestly: "
-                   "the cheaper recommendation may be to enable virtual threads on Tomcat.")
-    out.append("")
-    if nl["per_core"] and tv["per_core"]:
-        if nl["per_core"] >= tv["per_core"]:
-            out.append("**Is the throughput edge structural or a single-box contention artifact?** "
-                       f"Structural: Netty-Loom does more work *per core* "
-                       f"({nl['per_core']:,.0f} vs {tv['per_core']:,.0f} req/s/core), so the win isn't "
-                       "merely from grabbing cores k6 left idle. Off-box, raw per-request efficiency may "
-                       "compress, but a per-core advantage like this should persist.")
+    for short, base, change, wedge, cheaper in VT_BASELINES:
+        question = f"**Does {change} close the gap?**"
+        if nl["p99"] < base["p99"] and nl["err"] <= base["err"] and nl["thr"] >= base["thr"]:
+            out.append(f"{question} On this workload, **no** — Netty-Loom still wins on throughput, "
+                       f"p99 tail, and error rate. {wedge}")
         else:
-            out.append("**Is the throughput edge structural or a single-box contention artifact?** "
-                       f"Partly contention: Netty-Loom's throughput/core ({nl['per_core']:,.0f}) is "
-                       f"*below* Tomcat+VT's ({tv['per_core']:,.0f}), so some of its raw throughput comes "
-                       "from pinning more cores on this contended box. The I/O-parallelism win should "
-                       "persist off-box, but the raw-efficiency component would compress — confirm on "
-                       "two hosts.")
+            out.append(f"{question} On this workload {short} is competitive with Netty-Loom — read "
+                       f"that honestly: the cheaper recommendation may be to {cheaper}.")
         out.append("")
+    if nl["per_core"]:
+        for short, base in efficient:
+            question = (f"**Is the throughput edge over {short} structural or a single-box "
+                        "contention artifact?**")
+            if nl["per_core"] >= base["per_core"]:
+                out.append(f"{question} Structural: Netty-Loom does more work *per core* "
+                           f"({nl['per_core']:,.0f} vs {base['per_core']:,.0f} req/s/core), so the "
+                           "win isn't merely from grabbing cores k6 left idle. Off-box, raw "
+                           "per-request efficiency may compress, but a per-core advantage like this "
+                           "should persist.")
+            else:
+                out.append(f"{question} Partly contention: Netty-Loom's throughput/core "
+                           f"({nl['per_core']:,.0f}) is *below* {short}'s "
+                           f"({base['per_core']:,.0f}), so some of its raw throughput comes from "
+                           "pinning more cores on this contended box. The I/O-parallelism win should "
+                           "persist off-box, but the raw-efficiency component would compress — "
+                           "confirm on two hosts.")
+            out.append("")
     out.append("> Single-box loopback numbers: the k6 client contends with the server for CPU, so "
                "absolute latencies are inflated and the comparison is relative, not absolute. The CPU "
                "efficiency table is the discriminator for what survives off-box. See "
@@ -397,7 +412,7 @@ else:
     unavailable = [label for name, label in TARGETS if not headline_ready(high[name])]
     out.append("## Headline")
     out.append("")
-    # Semicolons, not commas: two of the three labels contain commas of their own.
+    # Semicolons, not commas: most labels contain commas of their own.
     out.append("**Not answerable** — scenario 2 has no publishable numbers for "
                f"{'; '.join(unavailable)}, so there is no like-for-like headline to state. The "
                "scenario-2 table below shows which runs have no numbers.")
@@ -438,9 +453,8 @@ out.append("Each VU authenticates once through `formLogin()` (with CSRF) and the
 out.append("")
 
 # ---- Security overhead: scenario 2 vs scenario 3, same target, same jar, same run ----
-nl_sec = scenario_stats("netty-loom", SECURED_SCENARIO, SECURED_SELECTOR)
-tp_sec = scenario_stats("tomcat-platform", SECURED_SCENARIO, SECURED_SELECTOR)
-tv_sec = scenario_stats("tomcat-virtual", SECURED_SCENARIO, SECURED_SELECTOR)
+secured = {name: scenario_stats(name, SECURED_SCENARIO, SECURED_SELECTOR) for name, _ in TARGETS}
+nl_sec, tp_sec, tv_sec, jv_sec = secured.values()
 
 def cell(stats, key, nd=1):
     """`invalid` when the run was refused, so the table speaks the same word as the ones above it."""
@@ -461,11 +475,12 @@ if any(attempted(name, SECURED_SCENARIO) for name, _ in TARGETS):
                     "Δ throughput (higher is better)", "`/work` p99 (ms)",
                     "`/work-secured` p99 (ms)", "Δ p99 (lower is better)"]))
     out.append(row(["---", "---:", "---:", "---:", "---:", "---:", "---:"]))
-    for (_, label), plain, secured in zip(TARGETS, (nl, tp, tv), (nl_sec, tp_sec, tv_sec)):
+    for name, label in TARGETS:
+        plain, sec = high[name], secured[name]
         out.append(row([
             label,
-            cell(plain, "thr", 0), cell(secured, "thr", 0), delta_cell(plain, secured, "thr"),
-            cell(plain, "p99"), cell(secured, "p99"), delta_cell(plain, secured, "p99"),
+            cell(plain, "thr", 0), cell(sec, "thr", 0), delta_cell(plain, sec, "thr"),
+            cell(plain, "p99"), cell(sec, "p99"), delta_cell(plain, sec, "p99"),
         ]))
     out.append("")
     out.append("Δ is scenario 3 against scenario 2 on the *same* target, jar and run, so it isolates "
@@ -520,10 +535,17 @@ if any(attempted(name, SECURED_SCENARIO) for name, _ in TARGETS):
         lost="like for like, Tomcat leads. Report it as it stands: the filter chain costs this "
              "stack more than it costs Tomcat.")
     verdict(
-        "Does Netty-Loom behind Security still outrun Tomcat+VT on unsecured `/work`?",
-        nl_sec["thr"], tv["thr"],
-        won="the stronger claim holds on this run — the chain's cost does not erase the gap.",
-        lost="the chain's cost is not free on this workload.")
+        "Do Security-protected endpoints still beat Jetty+VT?",
+        nl_sec["thr"], jv_sec["thr"],
+        won="like for like, both behind the same chain, Netty-Loom leads.",
+        lost="like for like, Jetty+VT leads. Report it as it stands: the filter chain costs this "
+             "stack more than it costs Jetty.")
+    for short, base, *_ in VT_BASELINES:
+        verdict(
+            f"Does Netty-Loom behind Security still outrun {short} on unsecured `/work`?",
+            nl_sec["thr"], base["thr"],
+            won="the stronger claim holds on this run — the chain's cost does not erase the gap.",
+            lost="the chain's cost is not free on this workload.")
 
 # ---- CPU efficiency (the structural-win vs contention-artifact discriminator) ----
 out.append(f"## CPU efficiency (server-side, during the {VUS:,}-connection run)")
