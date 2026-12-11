@@ -19,7 +19,7 @@ ORDER OF WORK:
 - verify each unresolved thread blind: launch the `blind-verifier` subagent with the original finding and the diff hunk of the commit worth looking at — never the reply. Use the reply only to find that commit. A verifier that reads the author's argument anchors on it, and you and the author are the same model reasoning about the same code
 - before resolving, post what in the code proves the finding is gone — the file, the lines, the behaviour that changed — and only then resolve. A resolution nobody can audit is indistinguishable from a rubber stamp
 - where the fix does not hold, or holds only partly, say which in the thread and leave it unresolved; where nobody replied at all, leave it alone — nothing has changed to report
-- run `/code-review high $1` WITHOUT `--comment`, so its findings come back to you instead of being posted; it runs on this session's model
+- run the `bug-pass` skill (`.agents/skills/bug-pass/SKILL.md`) over the PR, in a fresh subagent when your agent can start one, so it reads the diff without the threads you just settled
 - if it comes back with nothing, say whether it found nothing or did not run — never report an abort as "no findings"
 - run the `maintainability-pass` skill (`.agents/skills/maintainability-pass/SKILL.md`) for the half the bug pass discards, citing `CLAUDE.md` § Architecture for a module-boundary finding; it returns its findings to you, so they go through the steps below with the bug pass's
 - collapse the same finding reported more than once into a single comment
