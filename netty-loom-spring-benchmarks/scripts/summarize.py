@@ -385,9 +385,16 @@ if all(headline_ready(v) for v in high.values()):
     out.append("")
     for short, base, change, wedge, cheaper in VT_BASELINES:
         question = f"**Does {change} close the gap?**"
-        if nl["p99"] < base["p99"] and nl["err"] <= base["err"] and nl["thr"] >= base["thr"]:
+        ahead = nl["p99"] < base["p99"] and nl["err"] <= base["err"]
+        band = base["thr"] * NOISE_FLOOR_PCT / 100
+        if ahead and nl["thr"] - base["thr"] >= band:
             out.append(f"{question} On this workload, **no** — Netty-Loom still wins on throughput, "
                        f"p99 tail, and error rate. {wedge}")
+        elif ahead and abs(nl["thr"] - base["thr"]) < band:
+            out.append(f"{question} On this workload, **no** — Netty-Loom still wins on p99 tail and "
+                       f"error rate; throughput is too close to call ({nl['thr']:,.0f} vs "
+                       f"{base['thr']:,.0f} req/s, inside the ±{NOISE_FLOOR_PCT:.0f}% noise floor). "
+                       f"{wedge}")
         elif base["err_crossed"]:
             out.append(f"{question} {refuse_over_error_threshold(short, base)}")
         else:
