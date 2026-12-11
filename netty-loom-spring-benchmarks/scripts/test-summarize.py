@@ -556,6 +556,20 @@ class SummarizeTest(unittest.TestCase):
         lost = self.render({("jetty-virtual", "high"): {"rate": 40000.0, "p99": 50.0}})
         self.assertIn(question, lost)
         self.assertIn("switch to Jetty with virtual threads", lost)
+        self.assertIn(f"{self.JETTY_EDGE} **No edge**", lost,
+                      "Jetty+VT serves more at the same cores, so there is no lead to attribute")
+        self.assertNotIn(f"{self.JETTY_EDGE} Partly contention", lost)
+
+    JETTY_EDGE = ("**Is the throughput edge over Jetty+VT structural or a single-box contention "
+                  "artifact?**")
+
+    def test_the_cpu_verdict_calls_a_gap_inside_the_noise_floor_a_tie(self):
+        self.assertIn(f"{self.JETTY_EDGE} **Too close to call**", self.render(),
+                      "30,885 vs 29,512 req/s is 4.7% apart")
+
+    def test_the_cpu_verdict_explains_a_lead_beyond_the_noise_floor(self):
+        md = self.render({("jetty-virtual", "high"): {"rate": 20000.0}})
+        self.assertIn(f"{self.JETTY_EDGE} Structural", md)
 
     def test_a_baseline_over_its_error_threshold_is_not_recommended(self):
         """k6 counts a fast failure toward throughput, and exit 99 publishes the row, so a baseline

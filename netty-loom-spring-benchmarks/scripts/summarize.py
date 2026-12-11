@@ -392,7 +392,16 @@ if all(headline_ready(v) for v in high.values()):
         for short, base in efficient:
             question = (f"**Is the throughput edge over {short} structural or a single-box "
                         "contention artifact?**")
-            if nl["per_core"] >= base["per_core"]:
+            gap = (nl["thr"] - base["thr"]) / base["thr"] * 100
+            if abs(gap) < NOISE_FLOOR_PCT:
+                out.append(f"{question} **Too close to call** — {nl['thr']:,.0f} vs "
+                           f"{base['thr']:,.0f} req/s is inside the ±{NOISE_FLOOR_PCT:.0f}% noise "
+                           "floor, so there is no edge to explain.")
+            elif gap < 0:
+                out.append(f"{question} **No edge** — {short} serves more ({base['thr']:,.0f} vs "
+                           f"{nl['thr']:,.0f} req/s), so there is no Netty-Loom throughput edge to "
+                           "explain.")
+            elif nl["per_core"] >= base["per_core"]:
                 out.append(f"{question} Structural: Netty-Loom does more work *per core* "
                            f"({nl['per_core']:,.0f} vs {base['per_core']:,.0f} req/s/core), so the "
                            "win isn't merely from grabbing cores k6 left idle. Off-box, raw "
