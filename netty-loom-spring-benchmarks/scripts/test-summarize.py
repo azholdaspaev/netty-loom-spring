@@ -584,6 +584,16 @@ class SummarizeTest(unittest.TestCase):
         self.assertIn("**Does switching to Jetty 12 with virtual threads close the gap?** "
                       "**Not answerable**", headline)
         self.assertNotIn("switch to Jetty with virtual threads", headline)
+        self.assertNotIn("**No edge**", md, "90,000 req/s of failures is not a lead to explain")
+        self.assertIn(f"{self.JETTY_EDGE} **Not answerable**", headline)
+        self.assertIn("**Does Netty-Loom behind Security still outrun Jetty+VT on unsecured `/work`?** "
+                      "**Not answerable**", "\n".join(section(md, self.SECURITY)))
+
+    def test_an_aborted_baseline_over_its_error_threshold_reads_as_unpublishable(self):
+        md = self.render({("jetty-virtual", "high"): {"exit": K6_SCRIPT_ABORTED, "error_rate": 1.0}})
+        self.assertIn("**Does Netty-Loom behind Security still outrun Jetty+VT on unsecured `/work`?** "
+                      "**Not answerable** — a run in this comparison is not publishable",
+                      "\n".join(section(md, self.SECURITY)))
 
     def test_losing_on_secured_throughput_is_not_blamed_on_the_chain(self):
         """Jetty 38,000 -> 27,000 req/s is -28.9%, Netty-Loom's 30,885 -> 23,296 is -24.6%: the chain
