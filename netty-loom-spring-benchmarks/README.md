@@ -41,7 +41,7 @@ raise is load-bearing: with virtual threads on, Boot 4.0.5 builds Jetty's `Virtu
 that property, and the pool runs at most that many requests at once — 200 by default, a value of 0
 or less included — queueing the rest like a platform-thread pool. Jetty sets no connection cap
 (`server.jetty.max-connections=-1`). Its listen backlog is set to 128, the Netty target's default,
-because Jetty's own default gets the JDK's 50 and Boot exposes no property for it.
+by [`BenchmarkJettyConfig`](../netty-loom-spring-example-jetty/src/main/java/io/github/azholdaspaev/nettyloomspring/example/jetty/BenchmarkJettyConfig.java).
 
 Endpoints:
 - `GET /ping` → `pong` — minimal work, for raw throughput.
