@@ -163,7 +163,9 @@ def retained(name):
     if not plateau:
         return result
     live = [s[0] for s in plateau]
-    vts = [s[1] for s in plateau]
+    idle = [s[1] for s in after]
+    # Jetty parks its selectors and acceptor on virtual threads, so they outlive every connection.
+    vts = [s[1] - (min(idle) if idle and None not in idle else 0) for s in plateau]
     if any(vts):
         result["vts"] = (min(vts), max(vts))
     if len(set(vts)) > 1:
