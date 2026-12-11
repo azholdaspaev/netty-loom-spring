@@ -566,6 +566,17 @@ class SummarizeTest(unittest.TestCase):
     JETTY_EDGE = ("**Is the throughput edge over Jetty+VT structural or a single-box contention "
                   "artifact?**")
 
+    def test_the_headline_claims_throughput_win_only_beyond_noise_floor(self):
+        question = "**Does switching to Jetty 12 with virtual threads close the gap?**"
+        tie = self.render({("jetty-virtual", "high"): {"p99": 300.0}})
+        answer = next(l for l in tie.splitlines() if l.startswith(question))
+        self.assertNotIn("wins on throughput", answer, "30,885 vs 29,512 req/s is 4.7% apart")
+        self.assertIn("throughput is too close to call", answer)
+        self.assertIn(f"{self.JETTY_EDGE} **Too close to call**", tie)
+        lead = self.render({("jetty-virtual", "high"): {"rate": 20000.0, "p99": 300.0}})
+        self.assertIn(f"{question} On this workload, **no** — Netty-Loom still wins on throughput",
+                      lead)
+
     def test_the_cpu_verdict_calls_a_gap_inside_the_noise_floor_a_tie(self):
         self.assertIn(f"{self.JETTY_EDGE} **Too close to call**", self.render(),
                       "30,885 vs 29,512 req/s is 4.7% apart")
