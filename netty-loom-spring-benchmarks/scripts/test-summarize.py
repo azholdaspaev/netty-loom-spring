@@ -411,7 +411,7 @@ class SummarizeTest(unittest.TestCase):
         self.assertNotIn(LABELS["tomcat-virtual"], headline)
 
     def test_the_headline_refusal_lists_several_targets_readably(self):
-        """Two of the three labels contain commas, so `, `.join renders three targets as five.
+        """Most labels contain commas, so `, `.join renders each of them as two targets.
 
         Only ever refusing one target is what let that through, and an all-refused sweep is not
         exotic — it is what the README describes for a results directory predating the gate.
