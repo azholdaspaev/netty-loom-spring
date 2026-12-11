@@ -58,7 +58,7 @@ LABELS = {
 }
 
 
-def k6_summary(count, rate, p99, check_fails=0, login_crossed=False):
+def k6_summary(count, rate, p99, check_fails=0, login_crossed=False, error_rate=0.0):
     """A --summary-export in the shape k6 v1.4.2 writes, tagged and untagged sub-metrics alike.
 
     Note k6 records a threshold's verdict inverted: `true` means it was *crossed*, not that it held.
@@ -66,7 +66,8 @@ def k6_summary(count, rate, p99, check_fails=0, login_crossed=False):
     trend = {"avg": p99 / 2, "min": 1.0, "med": p99 / 3, "p(50)": p99 / 3,
              "p(90)": p99 * 0.9, "p(95)": p99 * 0.95, "p(99)": p99, "max": p99}
     reqs = {"count": count, "rate": rate}
-    failed = {"passes": 0, "fails": count, "value": 0.0}
+    failed = {"passes": 0, "fails": count, "value": error_rate,
+              "thresholds": {"rate<0.01": error_rate >= 0.01}}
     checks = {"passes": count - check_fails, "fails": check_fails, "value": 1}
     login = {"passes": 0, "fails": VUS, "value": 0.05 if login_crossed else 0.0,
              "thresholds": {"rate<0.01": login_crossed}}
@@ -117,7 +118,7 @@ class SummarizeTest(unittest.TestCase):
         """Render a snapshot, asserting summarize.py accepted the sweep.
 
         `runs` overrides individual (target, scenario) pairs with a dict of
-        `exit` / `count` / `rate` / `check_fails`; `exit=None` writes no .exit file at all,
+        `exit` / `count` / `rate` / `check_fails` / `error_rate`; `exit=None` writes no .exit file at all,
         `no_export=True` writes no summary export -- the shape of a run that died before k6 could
         write one -- `empty_export=True` writes `{}`, and `drop_metrics` omits named metrics, the
         shape of a tagged sub-metric no threshold asked k6 to emit. `env` writes an environment
@@ -147,7 +148,8 @@ class SummarizeTest(unittest.TestCase):
                     count = spec.get("count", 100000)
                     summary = k6_summary(count, rate, spec.get("p99", 100.0),
                                          spec.get("check_fails", 0),
-                                         spec.get("login_crossed", False))
+                                         spec.get("login_crossed", False),
+                                         spec.get("error_rate", 0.0))
                     for name in spec.get("drop_metrics", ()):
                         summary["metrics"].pop(name, None)
                     if not spec.get("no_export"):
@@ -554,6 +556,17 @@ class SummarizeTest(unittest.TestCase):
         lost = self.render({("jetty-virtual", "high"): {"rate": 40000.0, "p99": 50.0}})
         self.assertIn(question, lost)
         self.assertIn("switch to Jetty with virtual threads", lost)
+
+    def test_a_baseline_over_its_error_threshold_is_not_recommended(self):
+        """k6 counts a fast failure toward throughput, and exit 99 publishes the row, so a baseline
+        failing every request reads as faster than Netty-Loom on throughput and p99 alike."""
+        md = self.render({("jetty-virtual", "high"): {"exit": K6_THRESHOLDS_CROSSED, "rate": 90000.0,
+                                                      "p99": 5.0, "error_rate": 1.0}})
+        headline = "\n".join(section(md, self.HEADLINE))
+        self.assertIn("Jetty+VT 100.00%", headline, "the measurement itself stays visible")
+        self.assertIn("**Does switching to Jetty 12 with virtual threads close the gap?** "
+                      "**Not answerable**", headline)
+        self.assertNotIn("switch to Jetty with virtual threads", headline)
 
     def test_security_verdicts_answer_for_jetty_on_their_own(self):
         """Folding Jetty into the Tomcat verdict would hide which baseline the claim is against."""
