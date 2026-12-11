@@ -2,7 +2,7 @@
 //
 // 1 -> 10 concurrent clients hitting the cheapest possible endpoint (/ping, a constant
 // string). This measures raw request-handling overhead and baseline latency with almost
-// no work per request, so the three targets are compared on transport cost alone.
+// no work per request, so the targets are compared on transport cost alone.
 //
 // Run:  k6 run --env BASE_URL=http://localhost:18080 low-concurrency.js
 import http from 'k6/http';

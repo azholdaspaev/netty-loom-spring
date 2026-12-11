@@ -2,29 +2,31 @@
 
 A reproducible [k6](https://k6.io/) benchmark answering the only question that decides whether
 this library is worth adopting: **does running blocking Spring MVC controllers on Netty + virtual
-threads actually beat a stock Tomcat starter under high concurrency — and does it beat Tomcat with
-virtual threads simply switched on?**
+threads actually beat a stock Tomcat starter under high concurrency — and does it beat Tomcat, or
+Jetty 12, with virtual threads simply switched on?**
 
-If Tomcat-with-virtual-threads matches Netty-Loom, the honest recommendation is "set
+If Tomcat or Jetty with virtual threads matches Netty-Loom, the honest recommendation is "set
 `spring.threads.virtual.enabled=true`," not "adopt this library." This harness is built to surface
 that outcome plainly rather than hide it.
 
 > This is a plain directory of scripts, **not** a Gradle module — k6 is an external tool with no
 > Java to compile, so wiring it into `./gradlew build` would only slow CI down. Run it explicitly.
 
-## The three targets
+## The targets
 
-All three run an **identical** Spring MVC app (same controller, same two endpoints):
+All run an **identical** Spring MVC app (same controller, same two endpoints):
 
 | Target | Server | Port | Config |
 |---|---|---|---|
 | `netty-loom` | this library's starter (Netty + one virtual thread per request) | 18080 | `server.port=18080` |
 | `tomcat-platform` | stock embedded Tomcat, classic thread-per-request | 18081 | `spring.threads.virtual.enabled=false` |
 | `tomcat-virtual` | embedded Tomcat dispatching onto virtual threads | 18082 | `spring.threads.virtual.enabled=true` |
+| `jetty-virtual` | embedded Jetty 12 dispatching onto virtual threads | 18083 | `spring.threads.virtual.enabled=true` |
 
-The apps live in [`netty-loom-spring-example-netty`](../netty-loom-spring-example-netty) and
-[`netty-loom-spring-example-tomcat`](../netty-loom-spring-example-tomcat) (the Tomcat one is launched
-twice with different Spring profiles, `platform` and `virtual`).
+The apps live in [`netty-loom-spring-example-netty`](../netty-loom-spring-example-netty),
+[`netty-loom-spring-example-tomcat`](../netty-loom-spring-example-tomcat) (launched twice with
+different Spring profiles, `platform` and `virtual`) and
+[`netty-loom-spring-example-jetty`](../netty-loom-spring-example-jetty).
 
 Both Tomcat targets run with `server.tomcat.max-connections` raised above the connection count
 (`run-all.sh` sets it to `2 × VUS`). This is **not** tuning Tomcat to win — it removes a confound:
@@ -33,6 +35,13 @@ Tomcat's connector defaults to `max-connections=8192`, an established-connection
 `VirtualThreadExecutor`). Left at the default, ~1,800 of 10k connections would be reset/queued at the
 accept ceiling — a config artifact masquerading as an architectural limit. See
 [Interpreting results](#interpreting-results--and-how-to-keep-yourself-honest).
+
+The Jetty target runs with `server.jetty.threads.max` raised to the same `2 × VUS`, and there the
+raise is load-bearing: with virtual threads on, Boot 4.0.5 builds Jetty's `VirtualThreadPool` from
+that property, and the pool runs at most that many requests at once — 200 by default, a value of 0
+or less included — queueing the rest like a platform-thread pool. Jetty sets no connection cap
+(`server.jetty.max-connections=-1`). Its listen backlog stays at Jetty's default, which hands 0 to
+the JDK and so gets the JDK's 50; Boot exposes no property for it.
 
 Endpoints:
 - `GET /ping` → `pong` — minimal work, for raw throughput.
@@ -127,7 +136,8 @@ The user-facing verdict rests on three numbers under load:
   (`statistics.linear_regression`).
 - **Build the app jars first:**
   ```bash
-  ./gradlew :netty-loom-spring-example-netty:bootJar :netty-loom-spring-example-tomcat:bootJar
+  ./gradlew :netty-loom-spring-example-netty:bootJar :netty-loom-spring-example-tomcat:bootJar \
+    :netty-loom-spring-example-jetty:bootJar
   ```
 
 ### Raising OS limits for high connection counts
@@ -155,7 +165,7 @@ Single-box loopback 50k results are indicative at best — the README and snapsh
 
 ## Running
 
-The whole three-way sweep (build jars first):
+The whole sweep (build jars first):
 
 ```bash
 cd netty-loom-spring-benchmarks
@@ -171,10 +181,10 @@ then writes [`results/SNAPSHOT.md`](results/SNAPSHOT.md). Raw k6 exports and mem
 Knobs (env vars): `VUS` (connections for scenarios 2 and 3), `DURATION` (steady-state plateau),
 `RAMP` (warmup ramp, trimmed when interpreting steady state; both in whole seconds, such as `60s`), `SETTLE` (drain seconds, applied
 between targets and before scenario 3 and the memory pass), `CAPTURE_AT` (seconds into the memory
-pass at which retained state is sampled; it must fall inside the hold), `JAVA_FLAGS` (applied **identically** to all three
+pass at which retained state is sampled; it must fall inside the hold), `JAVA_FLAGS` (applied **identically** to every target
 for a fair memory comparison), `RESULTS_DIR` (where artifacts and the snapshot are written — point
 it at a versioned subdirectory to keep a release's numbers), `ORDER` (`forward` or `reversed` — the
-sequence the three targets run in, so a crossover pass needs no edit to the script), and
+sequence the targets run in, so a crossover pass needs no edit to the script), and
 `REMOTE_HOST` / `REMOTE_REPO` (below).
 
 Every sweep also writes `env-server.txt` and `machine-load.txt` via `scripts/collect-env.sh`: the CPU,
@@ -184,7 +194,7 @@ snapshot attributed to the wrong machine is the same class of defect as one carr
 
 ### Running the server on another host
 
-`REMOTE_HOST=user@host` runs the three server JVMs there over SSH — launch, health, memory/CPU
+`REMOTE_HOST=user@host` runs the server JVMs there over SSH — launch, health, memory/CPU
 sampling and teardown all cross the link — while k6 stays local. `REMOTE_REPO` (default
 `netty-loom-spring`) is the checkout on that host holding the bootJars, which must be built there.
 The connection is multiplexed, because the sampler runs every 2s for the whole plateau and an SSH
@@ -208,6 +218,7 @@ connection failures in the secured run and reads like a Security problem.
 java -jar ../netty-loom-spring-example-netty/build/libs/*.jar                              # :18080
 java -jar ../netty-loom-spring-example-tomcat/build/libs/*.jar --spring.profiles.active=platform  # :18081
 java -jar ../netty-loom-spring-example-tomcat/build/libs/*.jar --spring.profiles.active=virtual   # :18082
+java -jar ../netty-loom-spring-example-jetty/build/libs/*.jar                              # :18083
 
 k6 run --env BASE_URL=http://localhost:18080 --env VUS=10000 k6/high-concurrency.js
 k6 run --env BASE_URL=http://localhost:18080 --env VUS=10000 k6/high-concurrency-secured.js
@@ -269,7 +280,7 @@ The idle-connection scenario is [`k6/idle-connections.js`](k6/idle-connections.j
   off-box testing would compress (though the structural I/O-parallelism / poller advantage should
   persist). The two-host setup above remains the only fully defensible configuration; the CPU column
   tells you, on a single box, which story the numbers are telling.
-- **Warmup/JIT and GC** are pinned the same way across all three (identical `JAVA_FLAGS`, a warmup ramp
+- **Warmup/JIT and GC** are pinned the same way across every target (identical `JAVA_FLAGS`, a warmup ramp
   that's trimmed) so a difference can't be misattributed to the server model.
 
 ## Results snapshot

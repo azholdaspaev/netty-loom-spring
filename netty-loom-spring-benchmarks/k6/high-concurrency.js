@@ -8,8 +8,8 @@
 //
 // It exposes the thread-per-request ceiling: Tomcat's default platform-thread pool tops out at
 // ~200 workers, so at thousands of VUs requests queue (p99 climbs) and excess connections are
-// refused (error rate climbs). Virtual-thread targets (Netty-Loom, Tomcat+VT) park cheaply
-// instead.
+// refused (error rate climbs). Virtual-thread targets (Netty-Loom, Tomcat+VT, Jetty+VT) park
+// cheaply instead.
 //
 // Run:  k6 run --env BASE_URL=http://localhost:18080 --env VUS=10000 high-concurrency.js
 import http from 'k6/http';

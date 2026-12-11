@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orchestrate the three-way benchmark: for each target, start it with identical JVM flags,
+# Orchestrate the benchmark: for each target, start it with identical JVM flags,
 # wait for health, run the low-, high- and secured high-concurrency k6 scenarios, then a memory
 # pass that samples retained state, then tear it down before starting the next. Finally render a
 # committed Markdown snapshot.
@@ -8,13 +8,14 @@
 #   netty-loom        :18080  (this library's starter)
 #   tomcat-platform   :18081  (spring.threads.virtual.enabled=false)
 #   tomcat-virtual    :18082  (spring.threads.virtual.enabled=true)
+#   jetty-virtual     :18083  (spring.threads.virtual.enabled=true)
 #
 # Knobs (env vars):
 #   VUS         concurrent connections for the high-concurrency runs  (default 10000)
 #   DURATION    steady-state plateau, whole seconds                    (default 60s)
 #   RAMP        warmup ramp to VUS, whole seconds                      (default 15s)
 #   SETTLE      drain seconds between targets AND before scenario 3 and the memory pass (default 10)
-#   JAVA_FLAGS  JVM flags applied IDENTICALLY to all three targets
+#   JAVA_FLAGS  JVM flags applied IDENTICALLY to every target
 #   RESULTS_DIR where raw artifacts and SNAPSHOT.md are written       (default ./results)
 #   ORDER       forward | reversed — the sequence targets are run in    (default forward)
 #   CAPTURE_AT  seconds into the memory pass when retained state is sampled; inside the hold
@@ -48,7 +49,8 @@ JAVA_FLAGS="${JAVA_FLAGS:--XX:+UseG1GC -Xmx2g -XX:NativeMemoryTracking=summary}"
 # queued and shows up as a tail-latency + error-rate collapse that's config, not architecture.
 # Raise the cap well above the offered load so the comparison reflects architecture. The VT
 # target also gets threads.max raised (its executor isn't pool-bounded, but this is explicit).
-TOMCAT_MAXCONN=$(( VUS * 2 ))
+# Jetty+VT takes the same value as threads.max, which does bound it (README.md, The targets).
+SERVER_CAP=$(( VUS * 2 ))
 # Validated rather than defaulted: a typo silently running a third forward pass would be read as a
 # crossover control that had agreed, which is worse than no crossover at all.
 ORDER="${ORDER:-forward}"
@@ -80,10 +82,11 @@ find_jar() {
 }
 NETTY_JAR=$(find_jar netty-loom-spring-example-netty || true)
 TOMCAT_JAR=$(find_jar netty-loom-spring-example-tomcat || true)
+JETTY_JAR=$(find_jar netty-loom-spring-example-jetty || true)
 
-if [ -z "$NETTY_JAR" ] || [ -z "$TOMCAT_JAR" ]; then
+if [ -z "$NETTY_JAR" ] || [ -z "$TOMCAT_JAR" ] || [ -z "$JETTY_JAR" ]; then
   echo "Missing bootJars. Build them first:" >&2
-  echo "  (cd $JAR_ROOT && ./gradlew :netty-loom-spring-example-netty:bootJar :netty-loom-spring-example-tomcat:bootJar)" >&2
+  echo "  (cd $JAR_ROOT && ./gradlew :netty-loom-spring-example-netty:bootJar :netty-loom-spring-example-tomcat:bootJar :netty-loom-spring-example-jetty:bootJar)" >&2
   exit 1
 fi
 
@@ -238,21 +241,23 @@ fi
 
 netty()           { benchmark_target "netty-loom"      18080 -jar "$NETTY_JAR"; }
 tomcat_platform() { benchmark_target "tomcat-platform" 18081 -jar "$TOMCAT_JAR" \
-  --spring.profiles.active=platform --server.tomcat.max-connections="$TOMCAT_MAXCONN"; }
+  --spring.profiles.active=platform --server.tomcat.max-connections="$SERVER_CAP"; }
 tomcat_virtual()  { benchmark_target "tomcat-virtual"  18082 -jar "$TOMCAT_JAR" \
-  --spring.profiles.active=virtual --server.tomcat.max-connections="$TOMCAT_MAXCONN" \
-  --server.tomcat.threads.max="$TOMCAT_MAXCONN"; }
+  --spring.profiles.active=virtual --server.tomcat.max-connections="$SERVER_CAP" \
+  --server.tomcat.threads.max="$SERVER_CAP"; }
+jetty_virtual()   { benchmark_target "jetty-virtual"   18083 -jar "$JETTY_JAR" \
+  --server.jetty.threads.max="$SERVER_CAP"; }
 
 if [ "$ORDER" = forward ]; then
-  SEQUENCE=(netty tomcat_platform tomcat_virtual)
+  SEQUENCE=(netty tomcat_platform tomcat_virtual jetty_virtual)
 else
-  SEQUENCE=(tomcat_virtual tomcat_platform netty)
+  SEQUENCE=(jetty_virtual tomcat_virtual tomcat_platform netty)
 fi
 echo "run order ($ORDER): ${SEQUENCE[*]}"
 for target in "${SEQUENCE[@]}"; do "$target"; done
 
 echo "================ summarizing ================"
 UNAME=$(uname -srm)
-python3 "$SCRIPT_DIR/summarize.py" "$RESULTS" "$VUS" "$JAVA_FLAGS" "$UNAME" "$TOMCAT_MAXCONN" \
+python3 "$SCRIPT_DIR/summarize.py" "$RESULTS" "$VUS" "$JAVA_FLAGS" "$UNAME" "$SERVER_CAP" \
   "$RESULTS/env-server.txt" > "$RESULTS/SNAPSHOT.md"
 echo "wrote $RESULTS/SNAPSHOT.md"
