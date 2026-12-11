@@ -311,7 +311,8 @@ def scenario_stats(name, scenario, selector=""):
     """
     s = load_summary(name, scenario)
     reqs = metric(s, "http_reqs", selector)
-    err = pick(metric(s, "http_req_failed", selector), "value", "rate")
+    failed = metric(s, "http_req_failed", selector)
+    err = pick(failed, "value", "rate")
     valid = bool(reqs) and completed(name, scenario) and (
         scenario != SECURED_SCENARIO
         or (checks_held(s) and logins_held(s) and pick(reqs, "count") != 0))
@@ -321,6 +322,7 @@ def scenario_stats(name, scenario, selector=""):
         # No `or 0`: an absent error rate is absent, not a measured zero. It was the one cell a
         # run with no export could still fill, and it filled it with the best number available.
         "err": (err * 100) if (valid and err is not None) else None,
+        "err_crossed": any(failed.get("thresholds", {}).values()),
         "valid": valid,
     }
 
@@ -377,6 +379,11 @@ if all(headline_ready(v) for v in high.values()):
         if nl["p99"] < base["p99"] and nl["err"] <= base["err"] and nl["thr"] >= base["thr"]:
             out.append(f"{question} On this workload, **no** — Netty-Loom still wins on throughput, "
                        f"p99 tail, and error rate. {wedge}")
+        elif base["err_crossed"]:
+            # Fast failures count toward k6's throughput and p99, so they cannot argue for a switch.
+            out.append(f"{question} **Not answerable** — {short} crossed the scenario's error "
+                       f"threshold ({base['err']:.2f}% errors), so its throughput and p99 include "
+                       "failed requests and recommend nothing.")
         else:
             out.append(f"{question} On this workload {short} is competitive with Netty-Loom — read "
                        f"that honestly: the cheaper recommendation may be to {cheaper}.")
