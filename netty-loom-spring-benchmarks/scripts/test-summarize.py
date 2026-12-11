@@ -41,6 +41,10 @@ HEALTHY = {
     ("netty-loom", "memory"): 30001.0,
     ("tomcat-platform", "memory"): 3601.0,
     ("tomcat-virtual", "memory"): 30101.0,
+    ("jetty-virtual", "low"): 11700.0,
+    ("jetty-virtual", "high"): 29512.0,
+    ("jetty-virtual", "secured"): 21754.0,
+    ("jetty-virtual", "memory"): 29501.0,
 }
 SCENARIOS = ("low", "high", "secured", "memory")
 AFTER_CLOSE_LIVE = 17825792
@@ -50,6 +54,7 @@ LABELS = {
     "netty-loom": "Netty-Loom (this library)",
     "tomcat-platform": "Tomcat, platform threads",
     "tomcat-virtual": "Tomcat, virtual threads",
+    "jetty-virtual": "Jetty, virtual threads",
 }
 
 
@@ -413,8 +418,7 @@ class SummarizeTest(unittest.TestCase):
         """
         md = self.render({(t, "high"): {"exit": K6_SCRIPT_ABORTED} for t in LABELS})
         headline = "\n".join(section(md, self.HEADLINE))
-        self.assertIn("; ".join(LABELS[t] for t, _ in (("netty-loom", 0), ("tomcat-platform", 0),
-                                                       ("tomcat-virtual", 0))), headline)
+        self.assertIn("; ".join(LABELS.values()), headline)
         # No claim about a "rest" that does not exist, and none about a "why" the table never states.
         self.assertNotIn("the rest", headline)
         self.assertNotIn("why", headline)
@@ -443,7 +447,7 @@ class SummarizeTest(unittest.TestCase):
         aborted = {"exit": K6_SCRIPT_ABORTED, "count": 1660, "rate": 55.0}
         md = self.render({(t, "secured"): dict(aborted) for t in LABELS})
         security = "\n".join(section(md, self.SECURITY))
-        self.assertEqual(security.count("Not answerable"), 2, security)
+        self.assertEqual(security.count("Not answerable"), 4, security)
         for target in LABELS:
             row = table_row(md, self.SECURITY, target)
             # The `/work` pair still publishes -- scenario 2 completed. Its four secured cells
@@ -461,7 +465,7 @@ class SummarizeTest(unittest.TestCase):
         """
         md = self.render({(t, "secured"): {"exit": 107, "no_export": True} for t in LABELS})
         security = "\n".join(section(md, self.SECURITY))
-        self.assertEqual(security.count("Not answerable"), 2, security)
+        self.assertEqual(security.count("Not answerable"), 4, security)
         for target in LABELS:
             self.assertEqual(table_row(md, self.SECURITY, target).count("invalid"), 4)
 
@@ -506,8 +510,64 @@ class SummarizeTest(unittest.TestCase):
         """
         md = self.render({(t, "secured"): {"exit": None, "empty_export": True} for t in LABELS})
         self.assertIn("## Security overhead", md)
-        self.assertEqual("\n".join(section(md, self.SECURITY)).count("Not answerable"), 2)
+        self.assertEqual("\n".join(section(md, self.SECURITY)).count("Not answerable"), 4)
 
+
+    # ---- the Jetty 12 + virtual threads baseline ----
+
+    def test_jetty_virtual_renders_in_every_table(self):
+        md = self.render()
+        for heading, scenario in ((self.SCENARIO_1, "low"), (self.SCENARIO_2, "high"),
+                                  (self.SCENARIO_3, "secured")):
+            row = table_row(md, heading, "jetty-virtual")
+            self.assertNotIn("invalid", row)
+            self.assertIn(f"{HEALTHY[('jetty-virtual', scenario)]:.0f}", row)
+        for heading in (self.SECURITY, self.CPU, self.MEMORY):
+            self.assertNotIn("invalid", table_row(md, heading, "jetty-virtual"))
+
+    def test_an_aborted_jetty_run_is_refused_like_any_other(self):
+        md = self.render({("jetty-virtual", "high"):
+                          {"exit": K6_SCRIPT_ABORTED, "count": 96, "rate": 31415.0}})
+        self.assertEqual(table_row(md, self.SCENARIO_2, "jetty-virtual").count("invalid"), 5)
+        self.assertIn("invalid", table_row(md, self.CPU, "jetty-virtual"))
+        self.assertNotIn("31415", md)
+        headline = "\n".join(section(md, self.HEADLINE))
+        self.assertIn("Not answerable", headline)
+        self.assertIn(LABELS["jetty-virtual"], headline)
+
+    def test_an_unauthenticated_jetty_secured_run_is_refused(self):
+        md = self.render({("jetty-virtual", "secured"):
+                          {"exit": K6_OK, "check_fails": 5000, "rate": 88888.0}})
+        self.assertEqual(table_row(md, self.SCENARIO_3, "jetty-virtual").count("invalid"), 5)
+        self.assertNotIn("88888", md)
+
+    def test_the_headline_states_jetty_virtual_beside_tomcat(self):
+        headline = "\n".join(section(self.render(), self.HEADLINE))
+        self.assertIn("Jetty+VT 29,512 req/s", headline)
+        self.assertIn("Is the throughput edge over Jetty+VT structural", headline)
+
+    def test_the_headline_asks_whether_jetty_closes_the_gap(self):
+        """An advantage over Tomcat+VT says nothing about the other Servlet 6.1 server on Boot 4."""
+        question = "**Does switching to Jetty 12 with virtual threads close the gap?**"
+        won = self.render({("jetty-virtual", "high"): {"p99": 300.0}})
+        self.assertIn(question + " On this workload, **no**", won)
+        lost = self.render({("jetty-virtual", "high"): {"rate": 40000.0, "p99": 50.0}})
+        self.assertIn(question, lost)
+        self.assertIn("switch to Jetty with virtual threads", lost)
+
+    def test_security_verdicts_answer_for_jetty_on_their_own(self):
+        """Folding Jetty into the Tomcat verdict would hide which baseline the claim is against."""
+        md = self.render({("jetty-virtual", "secured"):
+                          {"exit": K6_SCRIPT_ABORTED, "count": 1660, "rate": 55.0}})
+        security = "\n".join(section(md, self.SECURITY))
+        self.assertEqual(security.count("Not answerable"), 1, security)
+        self.assertIn("**Do Security-protected endpoints still beat Jetty+VT?** **Not answerable**",
+                      security)
+        self.assertIn("**Does Netty-Loom behind Security still outrun Jetty+VT on unsecured `/work`?** "
+                      "**No**", security, "reads Jetty's completed scenario 2, so it still answers")
+
+    def test_the_header_states_the_jetty_task_cap(self):
+        self.assertIn("`server.jetty.threads.max=4000`", self.render())
 
     # ---- memory per connection: retained state, read from the memory pass ----
 
