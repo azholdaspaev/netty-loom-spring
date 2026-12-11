@@ -22,7 +22,7 @@ phrased as rules so that a violation can be quoted.
 ## Before you read
 
 When the `idea` MCP server is available, run IntelliJ's inspections over the files the pull
-request touches — `mcp__idea__lint_files` at `min_severity: "error"`. `CLAUDE.md` § "IDE
+request touches — its `lint_files` tool at `min_severity: "error"`. `CLAUDE.md` § "IDE
 Tooling" has the caveats.
 
 Treat the output as a candidate list, never as findings. Most of it is noise, and a lint hit
